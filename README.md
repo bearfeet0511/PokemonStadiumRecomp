@@ -20,7 +20,7 @@ No ROMs or game assets are included. Bring your own Pokémon Stadium (US v1.0) R
 - **Smooth battles.** A renderer fix keeps send-outs, moves and camera pans from dropping frames, even on handhelds.
 - **Widescreen battles** (experimental). Menus stay 4:3.
 - **60 fps** (experimental). In-between frames while the game runs at its normal speed. On the AYN Thor, use Performance mode for smooth send-outs.
-- **Español / Français.** Game text in Spanish or French, read from your own copy of that version of Stadium (the game still runs from your US ROM). With Español chosen, the launchers and the battle panel are in Spanish too.
+- **Deutsch / Español / Français.** Load game text from your own German, Spanish or French copy of Stadium alongside the US ROM. Both launchers and the battle panel support German and Spanish. On Android, the German ROM also supplies trainer nicknames and the announcer.
 - **Save safety.** Automatic backups every session; on Android, saves can also be copied to a folder of your choice that survives uninstalling.
 - **Updates in the app.** The launcher on both platforms tells you when a new build is out and installs it without touching your saves.
 - **Online play** (testing, Windows for now). Netplay builds are in the test releases.
@@ -40,7 +40,7 @@ Widescreen battles, 60 fps and the language are in the launcher's **Settings**. 
 1. Download `StadiumRecomp-android-….apk` from [Releases](https://github.com/bearfeet0511/PokemonStadiumRecomp/releases) and install it (allow installs from your browser or file manager when asked).
 2. Open **Stadium Recomp** and choose your Stadium ROM. For the Transfer Pak, choose a Game Boy ROM and its `.sav` per player. The save stays linked: Stadium's changes are written straight back to that file, and changes you make in your Game Boy emulator are picked up next time you press Play.
 3. Recommended: **Choose backup folder**, for example Documents.
-   For Spanish or French text, tap **Language** and choose your Spanish or French Pokémon Stadium ROM.
+   For German, Spanish or French, use the **Language** section to select your corresponding Pokémon Stadium ROM. The app remembers the file for each language.
 4. Press **Play**. In the launcher, use the D-pad to move, A to select, B to close and Start to play.
 
 Keep your `.sav` in a normal folder such as Documents or Download: since Android 11, apps can't open files inside another app's private `Android/data` folder. To update, use the in-app update or install the new APK over the old one. **Don't uninstall to update:** uninstalling deletes the app's folder, including saves you haven't backed up.
@@ -68,7 +68,7 @@ Stadium only accepts a Red/Blue/Yellow save that was made inside a Pokémon Cent
 
 - Widescreen: trainer name boxes start at the screen edge and jump into place as they slide in, and some full-screen move effects (Surf's blue tint, Stun Spore and others) stop short of the screen edges. The team-confirm screen's fade stays 4:3; menus are 4:3 on purpose.
 - 60 fps: some Pokémon look see-through or split for a moment when they move quickly (seen on Slowbro, Dragonite, Gastly).
-- Español / Français: only the text changes; menu graphics with words on them and the announcer stay English.
+- Words embedded in menu graphics stay in English. The announcer stays in English except when using German on Android.
 - Android: GB Tower takes about 50 seconds to load and its picture is off-centre.
 - Inherited from upstream: see [`ISSUES.md`](ISSUES.md).
 

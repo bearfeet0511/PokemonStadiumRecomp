@@ -128,6 +128,16 @@ Android status (2026-11-16, Thor): boots, runs smoothly, sound works, gamepad in
 - The debug APK doubled from 371 to 739 MB between builds (unexplained).
 - Player 2-4 carts on Android (fixed 2026-11-25, `636c87d`): `android_launcher_stub.cpp` only connected port 1, so Stadium never saw a Transfer Pak on port 2 (user's USA Blue in slot 2 "not recognised"). A port with a `pN_rom` is now connected, on the next gamepad or with idle input.
 
+## German localization
+
+Select Deutsch (desktop index 3, `language=de`) and supply a German Stadium ROM in addition to US v1.0. Android checks NPOD and MD5 `24be2ccb0dea0755908c02bf67e22fe5` after byte-order conversion, then remembers the file as `language_rom_de`. The US code runs unchanged. No German assets ship with the project.
+
+- Text: the existing archive scanner finds 47 sections at 0x764DB0 in the tested copy. The US game uses the first 46. Section 36 lists 151 species in Pokédex order and section 37 lists 165 moves.
+- Names: Android wraps the draw, width and battle message functions in `extras.c`. The panel shares the display lookup. A party record stores the Pokédex number at +0 and the nickname at +0x30. Only an exact match for that species' US default name gets a localized display pointer. A custom nickname identical to that default is indistinguishable. No writes to player records or saves.
+- Built-in teams: Android copies only the 11-byte nickname fields from the matching German trainer archive (0x876000) into the in-memory US archive (0x898000). See `func_8002BFC4` in 2C1C0.c. Groups 0–22 and 29 repeat in round two. Rental pools are separate.
+- Audio: 373A0.c reads six relative offsets from the US archive at 0x15C0000. Android relocates the German archive from 0x1596000 as a unit so the nested sequence tables, wave data and 657 announcer streams stay together. The extra bytes fit in verified US padding. PI DMA and the KSEG1 mirror see the same data. The US aspMain microcode and task dispatcher are unchanged.
+- The trainer and audio loaders check their respective archive CRCs independently and keep the US data on mismatch. To test on Android, restart after choosing German, check a Team Rocket battle and the second display, then switch to English and restart.
+
 ## Spanish / French (findings, 2026-11-25; requested by a player)
 The user allowed reading the 3DS port's bundled ES/FR ROMs **for analysis only** (2026-11-25). Releases must still take the player's own ROM; nothing from those files goes in the repo.
 - ES ROM: header `NPOS`, MD5 `d14a499bc4e324974eae3e42dec58625`; FR: `NPOF`, MD5 `0e85a098d0f0e8a7eb572a69612a6873`; US is `NPOE`. Unverified whether these are clean dumps (check the header CRC).

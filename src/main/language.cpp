@@ -19,11 +19,16 @@
 #include "language.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#ifdef __ANDROID__
+#include <miniz.h>
+#endif
 
 #include "app_paths.h"
 #include "librecomp/game.hpp"
@@ -101,6 +106,7 @@ size_t find_archive(const std::vector<uint8_t>& rom) {
         const uint32_t count = rom[at + 15];
         if (count != kUsSections && count != kUsSections + 1) continue;
         if (!valid_archive(rom, at, kUsSections)) continue;
+        if (be32(rom.data() + at + 0x14 + kMoveSection * 0x10) < 4 + kMoves * 4) continue;
         const uint8_t* moves = rom.data() + at + be32(rom.data() + at + 0x10 + kMoveSection * 0x10);
         if (be32(moves) != kMoves || be32(moves + 4) != 4 + kMoves * 4) continue;
         return at;
@@ -108,12 +114,144 @@ size_t find_archive(const std::vector<uint8_t>& rom) {
     return 0;
 }
 
+#ifdef __ANDROID__
+// func_8002BFC4 (2C1C0.c) loads built-in teams from this archive.
+// Only change nickname bytes in the runtime cartridge, before the game
+// copies a team. Never substitute by nickname in a player's party.
+bool install_german_trainer_names(uint8_t* rdram, std::span<const uint8_t> us,
+                                  std::span<const uint8_t> de) {
+    constexpr size_t base = 0x898000, german = 0x876000, size = 0x31EB0;
+    if (us.size() < base + size || de.size() < german + size) return false;
+    const auto src = de.subspan(german, size);
+    const auto dst = us.subspan(base, size);
+    if (mz_crc32(0, dst.data(), size) != 0x393084A6u ||
+        mz_crc32(0, src.data(), size) != 0x5A23896Du) return false;
+
+    std::vector<uint8_t> teams(dst.begin(), dst.end());
+    for (size_t i = 0; i < 62; ++i) {
+        // Two rounds of 31 entries. 0..22 are trainer groups, 29 is
+        // the built-in quick battle pair. All others are rental pools.
+        if (i % 31 > 22 && i % 31 != 29) continue;
+        const size_t group = be32(src.data() + 16 * (i + 1));
+        if (group > size - 4) return false;
+        const size_t count = be32(src.data() + group);
+        if (count > (size - group - 4) / 0x230) return false;
+        for (size_t j = 0; j < count; ++j) {
+            const size_t team = group + 4 + j * 0x230;
+            const size_t slots = src[team + 0x37];
+            if (slots > 6 || slots != dst[team + 0x37]) return false;
+            for (size_t k = 0; k < slots; ++k) {
+                const size_t mon = team + 0x38 + k * 0x54;
+                const size_t name = mon + 0x30;
+                if (src[mon] != dst[mon] || src[name + 10] != 0) return false;
+                std::copy_n(src.data() + name, 11, teams.data() + name);
+            }
+        }
+    }
+    if (!recomp::patch_rom(base, teams.data(), size)) return false;
+    for (size_t i = 0; i < size; ++i)
+        rdram[(0x30000000u + base + i) ^ 3] = teams[i];
+    return true;
+}
+
+// 373A0.c reads seven BE words at D_15C0000: size and six relative
+// offsets. The nested ALSeqFiles also use relative offsets. Relocating
+// the complete archive keeps the wave tables, clip lengths and samples
+// together, including the 657 MORT streams selected via D_800FC714.
+// Both images were checked against the US loader's fixed buffer limits.
+bool install_german_audio(uint8_t* rdram, std::span<const uint8_t> us,
+                          std::span<const uint8_t> de) {
+    constexpr size_t us_base = 0x15C0000, de_base = 0x1596000;
+    constexpr size_t us_size = 0xA2C050, de_size = 0xA37C00;
+    static_assert(us_size < de_size && us_base + de_size <= recomp::rom_extension_base);
+    if (us.size() < us_base + de_size || de.size() < de_base + de_size) return false;
+
+    const auto original = us.subspan(us_base, us_size);
+    const auto audio = de.subspan(de_base, de_size);
+    // Only the verified US v1.0 and NPOD bank layouts are supported.
+    // Refuse to overwrite non-padding at the end of a modified cartridge.
+    if (mz_crc32(0, original.data(), original.size()) != 0x826B6BBBu ||
+        mz_crc32(0, audio.data(), audio.size()) != 0x47685BE6u ||
+        !std::all_of(us.begin() + us_base + us_size, us.begin() + us_base + de_size,
+                     [](uint8_t b) { return b == 0xFF; })) return false;
+
+    // PI DMA uses the in-memory ROM. The runtime has already mirrored the
+    // cartridge before on_init_callback, so update direct KSEG1 reads too.
+    if (!recomp::patch_rom(us_base, audio.data(), audio.size())) return false;
+    for (size_t i = 0; i < audio.size(); ++i)
+        rdram[(0x30000000u + us_base + i) ^ 3] = audio[i];
+    return true;
+}
+#endif
+
+// US v1.0, pret 29BA0.h: a 0x54-byte party record starts with the
+// 1-based Pokédex number. The nickname at +0x30 is ten bytes plus NUL.
+struct SpeciesName {
+    std::string original;
+    uint32_t localized = 0;
+};
+std::array<SpeciesName, 151> species;
+std::atomic<bool> names_ready{false};
+
+void prepare_names(uint8_t* rdram, std::span<const uint8_t> us, std::span<const uint8_t> archive) {
+    // Section 36 has the same Pokédex order in all versions. Do this before
+    // redirecting the US archive header. The renderer needs a guest pointer,
+    // so mirror this section at the extension's KSEG1 cart address, just as
+    // librecomp mirrors the original 32 MiB cart. No party/save bytes change.
+    constexpr size_t entry = 0x10 + 36 * 0x10;
+    constexpr uint32_t cart = 0xB0000000u + recomp::rom_extension_base;
+    const auto table = [](std::span<const uint8_t> data) -> std::span<const uint8_t> {
+        const uint32_t off = be32(data.data() + entry);
+        const uint32_t size = be32(data.data() + entry + 4);
+        if (off > data.size() || size > data.size() - off || size < 4 + 151 * 4 ||
+            be32(data.data() + off) != 151) return {};
+        return data.subspan(off, size);
+    };
+    const auto original = table(us.subspan(kUsTextdata));
+    const auto local = table(archive);
+    if (original.empty() || local.empty()) return;
+    const uint32_t section = cart + be32(archive.data() + entry);
+    const auto name = [](std::span<const uint8_t> data, uint32_t off) -> std::string {
+        if (off < 4 + 151 * 4 || off >= data.size()) return {};
+        size_t n = 0;
+        while (n <= 10 && off + n < data.size() && data[off + n]) {
+            // The game also passes names as printf format strings.
+            if (data[off + n] < 0x20 || data[off + n] == '%') return {};
+            ++n;
+        }
+        if (n > 10 || off + n == data.size()) return {};
+        return std::string(reinterpret_cast<const char*>(data.data() + off), n);
+    };
+    for (size_t i = 0; i < species.size(); ++i) {
+        const auto src = name(original, be32(original.data() + 4 + 4 * i));
+        const uint32_t off = be32(local.data() + 4 + 4 * i);
+        const auto dst = name(local, off);
+        if (src.empty() || dst.empty() || src == dst) continue;
+        species[i] = {src, section + off};
+    }
+    for (size_t i = 0; i < local.size(); ++i)
+        rdram[((section - 0x80000000u) + i) ^ 3] = local[i];
+}
+
 } // namespace
 
-void apply() {
+// Called only for display. A nickname matching another species stays intact.
+extern "C" uint32_t stadium_display_name(const uint8_t* rdram, uint32_t addr) {
+    if (!names_ready.load() || addr < 0x80000030u || addr > 0x80800000u - 11 || (addr & 3)) return addr;
+    const auto byte = [rdram](uint32_t a) { return rdram[(a - 0x80000000u) ^ 3]; };
+    const uint8_t dex = byte(addr - 0x30);
+    if (!dex || dex > species.size()) return addr;
+    const auto& item = species[dex - 1];
+    if (!item.localized) return addr;
+    for (size_t i = 0; i <= item.original.size(); ++i)
+        if (byte(addr + i) != uint8_t(item.original.c_str()[i])) return addr;
+    return item.localized;
+}
+
+void apply(uint8_t* rdram) {
     const std::string lang = cfg_value("language");
     if (lang.empty() || lang == "en") return;
-    const char region = lang == "es" ? 'S' : lang == "fr" ? 'F' : 0;
+    const char region = lang == "es" ? 'S' : lang == "fr" ? 'F' : lang == "de" ? 'D' : 0;
     if (region == 0) {
         std::fprintf(stderr, "[language] unknown language '%s'; keeping English\n", lang.c_str());
         return;
@@ -125,10 +263,10 @@ void apply() {
         return;
     }
     const std::vector<uint8_t> other = read_z64(path);
-    // Game code at 0x3B: "NPO" + region (E = US, S = Spain, F = France).
+    // Game code at 0x3B: "NPO" + region (E = US, S = Spain, F = France, D = Germany).
     if (other.size() < 0x40 || other[0x3B] != 'N' || other[0x3C] != 'P' || other[0x3D] != 'O' || other[0x3E] != uint8_t(region)) {
         std::fprintf(stderr, "[language] %s isn't the %s version of Pokemon Stadium; keeping English\n",
-                     path.filename().string().c_str(), lang == "es" ? "Spanish" : "French");
+                     path.filename().string().c_str(), lang == "es" ? "Spanish" : lang == "de" ? "German" : "French");
         return;
     }
     const size_t at = find_archive(other);
@@ -138,6 +276,8 @@ void apply() {
         return;
     }
     std::vector<uint8_t> archive(other.begin() + at, other.begin() + at + be32(other.data() + at + 8));
+
+    prepare_names(rdram, us, archive);
 
     // The US header, with every section pointing into the other archive.
     std::vector<uint8_t> header(us.begin() + kUsTextdata, us.begin() + kUsTextdata + kHeaderSize);
@@ -158,6 +298,18 @@ void apply() {
         g_archive = archive;
     }
     recomp::set_rom_extension(std::move(archive));
+    names_ready.store(true);
+#ifdef __ANDROID__
+    if (lang == "de") {
+        std::fprintf(stderr, "[language] %s\n", install_german_trainer_names(rdram, us, other)
+            ? "German trainer nicknames installed"
+            : "trainer archive mismatch; keeping US nicknames");
+        const bool installed = install_german_audio(rdram, us, other);
+        std::fprintf(stderr, "[language] %s\n", installed
+            ? "German audio installed (6 banks, 657 announcer clips)"
+            : "audio layout mismatch or patch failed; keeping US audio");
+    }
+#endif
     std::fprintf(stderr, "[language] %s text from %s (archive at 0x%zX, %u sections)\n",
                  lang.c_str(), path.filename().string().c_str(), at, be32(other.data() + at + 12));
 }

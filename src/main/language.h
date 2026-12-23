@@ -1,5 +1,5 @@
 #pragma once
-// Text in another language (Spanish / French), taken from the player's own
+// Text in another language (Spanish / French / German), taken from the player's own
 // copy of that version of Stadium. The game code stays the US version; only
 // its text archive ("textdata") is swapped, as the 3DS port does.
 
@@ -12,7 +12,10 @@ namespace pkmnstadium::language {
 // After the US ROM is loaded and before the game starts: if launcher.cfg asks
 // for another language and names a matching ROM, the game reads its text from
 // that ROM. Logs and keeps English when anything doesn't fit.
-void apply();
+void apply(uint8_t* rdram);
+
+// Accepts a guest pointer to a party nickname and returns a display-only pointer.
+extern "C" uint32_t stadium_display_name(const uint8_t* rdram, uint32_t addr);
 
 // The strings of one section of the text archive the game is using (English
 // unless apply() switched it), as raw Latin-1 bytes. Empty if unavailable.

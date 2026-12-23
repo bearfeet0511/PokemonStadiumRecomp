@@ -361,9 +361,10 @@ static void dump_rdram_if_requested(const uint8_t* rdram) {
 }
 
 static std::string record_name(const uint8_t* rdram, uint32_t rec) {
+    const uint32_t display = language::stadium_display_name(rdram, rec + 0x2F);
     std::string name;
     for (uint32_t c = 0; c < 11; ++c) {
-        const char ch = static_cast<char>(read8(rdram, rec + 0x2F + c));
+        const char ch = static_cast<char>(read8(rdram, display + c));
         if (ch == '\0') break;
         name += ch;
     }

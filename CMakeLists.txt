@@ -312,6 +312,9 @@ if (WIN32)
 endif()
 
 if (ANDROID)
+    # Intercept name display without regenerating the recompiled game.
+    target_link_options(PokemonStadiumRecomp PRIVATE
+        -Wl,--wrap=func_8001F1E8 -Wl,--wrap=func_8001F5B0 -Wl,--wrap=func_8002D5D4)
     # rt64 fetched SDL2; SDL2main wires SDL_main to SDLActivity. miniz comes with librecomp.
     target_link_libraries(PokemonStadiumRecomp PRIVATE SDL2 SDL2main android log miniz)
 endif()

@@ -96,10 +96,10 @@ char gen1_char(uint8_t b) {
     return '\0'; // unknown -> drop
 }
 
-// GameInfo.translate: the launcher's text in Spanish (language_index 1). French
+// GameInfo.translate: the launcher's text in Spanish (1) and German (3). French
 // players get French game text, but the launcher stays English for now.
 const char* translate_launcher(const char* en, int language_index) {
-    if (language_index != 1 || en == nullptr) return nullptr;
+    if ((language_index != 1 && language_index != 3) || en == nullptr) return nullptr;
     static const std::unordered_map<std::string, const char*> kSpanish = {
         // Dashboard and navigation
         {"PLAY", "JUGAR"}, {"Settings", "Ajustes"}, {"< Back", "< Volver"},
@@ -173,8 +173,121 @@ const char* translate_launcher(const char* en, int language_index) {
         // Skip-launcher option
         {"Skip launcher on boot", "Saltar el lanzador al iniciar"}, {"Skip on Boot", "Saltar al iniciar"},
     };
-    const auto it = kSpanish.find(en);
-    return it == kSpanish.end() ? nullptr : it->second;
+    static const std::unordered_map<std::string, const char*> kGerman = {
+        {"PLAY", "SPIELEN"},
+        {"Settings", "Einstellungen"},
+        {"< Back", "< Zurück"},
+        {"GAME", "SPIEL"},
+        {"Region", "Region"},
+        {"File", "Datei"},
+        {"USA", "USA"},
+        {"%s verified", "%s geprüft"},
+        {"%s not recognized", "%s nicht erkannt"},
+        {"No %s loaded", "Keine %s geladen"},
+        {"Change %s", "%s wechseln"},
+        {"Update available", "Update verfügbar"},
+        {"Update", "Aktualisieren"},
+        {"Release page", "Zur Version"},
+        {"PLAYER %d", "SPIELER %d"},
+        {"PLAYER 1", "SPIELER 1"},
+        {"CONTROLLER - PLAYER %d", "CONTROLLER - SPIELER %d"},
+        {"Input source", "Eingabequelle"},
+        {"None", "Keine"},
+        {"Keyboard", "Tastatur"},
+        {"Gamepad", "Gamepad"},
+        {"Controller", "Controller"},
+        {"Configure", "Einrichten"},
+        {"connected", "verbunden"},
+        {"not assigned", "nicht zugewiesen"},
+        {"(no gamepad connected)", "(kein Gamepad verbunden)"},
+        {"Deadzone", "Totzone"},
+        {"Analog", "Analog"},
+        {"D-Pad", "Steuerkreuz"},
+        {"INPUT BINDINGS - PLAYER %d", "BELEGUNG - SPIELER %d"},
+        {"KEYBOARD BINDINGS - PLAYER %d", "TASTATUR - SPIELER %d"},
+        {"CONTROLLER BINDINGS", "CONTROLLER-BELEGUNG"},
+        {"Set key", "Taste belegen"},
+        {"Set pad", "Gamepad belegen"},
+        {"Listening... (Esc cancels)", "Warte auf Eingabe... (Esc bricht ab)"},
+        {"[ press a key... ]", "[ Taste drücken... ]"},
+        {"[ press a button... ]", "[ Knopf drücken... ]"},
+        {"[ press a key / pad... ]", "[ Taste oder Knopf drücken... ]"},
+        {"[ press... ]", "[ drücken... ]"},
+        {"(unbound)", "(frei)"},
+        {"Reset to Defaults", "Zurücksetzen"},
+        {"Clear", "Löschen"},
+        {"Done", "Fertig"},
+        {"Cancel", "Abbrechen"},
+        {"OK", "OK"},
+        {"Save", "Speichern"},
+        {"Edit", "Bearbeiten"},
+        {"New", "Neu"},
+        {"Import", "Importieren"},
+        {"Use default", "Standard verwenden"},
+        {"Transfer Pak", "Transfer Pak"},
+        {"TRANSFER PAK  \xC2\xB7  PORT %d", "TRANSFER PAK  ·  ANSCHLUSS %d"},
+        {"TRANSFER PAK %d", "TRANSFER PAK %d"},
+        {"No cartridge inserted", "Kein Modul eingelegt"},
+        {"Insert cartridge...", "Modul einlegen..."},
+        {"Insert...", "Einlegen..."},
+        {"Change cartridge...", "Modul wechseln..."},
+        {"Remove cartridge", "Modul entfernen"},
+        {"Battery save", "Spielstand"},
+        {"Browse save...", "Spielstand suchen..."},
+        {"Default (runtime chooses)", "Standard (automatisch)"},
+        {"Trainer %s  \xC2\xB7  ID %s", "Trainer %s  ·  ID %s"},
+        {"Trainer %s", "Trainer %s"},
+        {"No save data", "Keine Speicherdaten"},
+        {"no save yet", "noch kein Spielstand"},
+        {"Empty", "Leer"},
+        {"SAVES", "SPIELSTÄNDE"},
+        {"DISPLAY", "ANZEIGE"},
+        {"Renderer", "Renderer"},
+        {"Auto", "Automatisch"},
+        {"Supersampling", "Supersampling"},
+        {"Antialiasing", "Kantenglättung"},
+        {"Fullscreen", "Vollbild"},
+        {"Window size", "Fenstergröße"},
+        {"Window scale", "Fensterskalierung"},
+        {"Off", "Aus"},
+        {"Aspect ratio", "Seitenverhältnis"},
+        {"4:3 (Original)", "4:3 (Original)"},
+        {"Widescreen battles", "Breitbildkämpfe"},
+        {"EXPERIMENTAL", "EXPERIMENTELL"},
+        {"60 fps", "60 FPS"},
+        {"Texture filtering", "Texturfilter"},
+        {"AUDIO", "TON"},
+        {"Volume", "Lautstärke"},
+        {"Enabled", "Aktiviert"},
+        {"Output device", "Ausgabegerät"},
+        {"(system default)", "(Systemstandard)"},
+        {"Sample rate", "Abtastrate"},
+        {"LOCALIZATION", "SPRACHE"},
+        {"Language", "Sprache"},
+        {"Stadium ROM", "Stadium-ROM"},
+        {"(none chosen)", "(keine ausgewählt)"},
+        {"Browse", "Durchsuchen"},
+        {"ONLINE PLAY", "ONLINE SPIELEN"},
+        {"Host", "Erstellen"},
+        {"Join", "Beitreten"},
+        {"Port", "Port"},
+        {"Players", "Spieler"},
+        {"Password", "Passwort"},
+        {"Check for updates", "Nach Updates suchen"},
+        {"Host's address, e.g. 203.0.113.5", "Host-Adresse, z. B. 203.0.113.5"},
+        {"Play friends over the internet: one player hosts, up to three join.", "Spiele online mit Freunden. Ein Spieler erstellt die Partie, bis zu drei treten bei."},
+        {"You're player 1. Forward TCP port %d on your router to this PC, then give "
+         "the others your public IP address. Press Play to wait for them; the game "
+         "starts when %d players are in.", "Du bist Spieler 1. Leite TCP-Port %d im Router an diesen PC weiter und teile den anderen deine öffentliche IP-Adresse mit. Drücke Spielen. Die Partie beginnt mit %d Spielern."},
+        {"Enter the host's public IP address and press Play. Players get numbers "
+         "2-4 in the order they join. Everyone needs the same version.", "Gib die öffentliche IP-Adresse des Hosts ein und drücke Spielen. Die Plätze 2 bis 4 werden in der Reihenfolge des Beitritts vergeben. Alle brauchen dieselbe Version."},
+        {"Transfer Pak carts stay unplugged in online games for now; use rentals.", "Online sind Transfer Paks derzeit deaktiviert. Verwende Leih-Pokémon."},
+        {"Skip launcher on boot", "Startmenü beim Start überspringen"},
+        {"Skip on Boot", "Startmenü überspringen"},
+    };
+    const auto& translations = language_index == 3 ? kGerman : kSpanish;
+    const auto it = translations.find(en);
+    return it == translations.end() ? nullptr : it->second;
 }
 
 // GameInfo.tpak_inspect callback: the HOST's cartridge brain. Sniffs the GB
@@ -347,7 +460,7 @@ void load_cfg_into_settings(RecompLauncherCSettings& s) {
     // Text language (language.cpp); the other version's ROM is kept in bios_path,
     // which Stadium doesn't otherwise use.
     const std::string lang = to_lower_str(get("language"));
-    s.language_index = (lang == "es") ? 1 : (lang == "fr") ? 2 : 0;
+    s.language_index = (lang == "es") ? 1 : (lang == "fr") ? 2 : (lang == "de") ? 3 : 0;
     set_str(s.bios_path, sizeof(s.bios_path), get("language_rom"));
 }
 
@@ -416,9 +529,9 @@ void write_settings_to_cfg(const RecompLauncherCSettings& s) {
     f << "aspect_ratio=" << (s.aspect_index == 1 ? "widescreen" : "original") << "\n";
     f << "# framerate=30|60 : 60 draws in-between frames (experimental: brief glitches on fast motion).\n";
     f << "framerate=" << (s.frame_interp ? 60 : 30) << "\n";
-    f << "# language=en|es|fr : game text; es/fr read it from language_rom, your own\n";
-    f << "#   copy of the Spanish/French Pokemon Stadium (the game itself stays US).\n";
-    f << "language=" << (s.language_index == 1 ? "es" : s.language_index == 2 ? "fr" : "en") << "\n";
+    f << "# language=en|es|fr|de : game text; es/fr/de read it from language_rom, your own\n";
+    f << "#   copy of the Spanish/French/German Pokemon Stadium (the game itself stays US).\n";
+    f << "language=" << (s.language_index == 1 ? "es" : s.language_index == 2 ? "fr" : s.language_index == 3 ? "de" : "en") << "\n";
     f << "language_rom=" << s.bios_path << "\n";
 }
 
@@ -503,10 +616,10 @@ bool run(const char* rom_path_in, char* out_rom, std::size_t out_len) {
     gi.frame_interp_label        = "60 fps";
     gi.frame_interp_experimental = 1;
 
-    // Text in Spanish/French from the player's own copy of that version.
-    static const char* const kLanguages[3] = { "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais" };
+    // Text in Spanish/French/German from the player's own copy of that version.
+    static const char* const kLanguages[4] = { "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Deutsch" };
     gi.language_labels    = kLanguages;
-    gi.num_languages      = 3;
+    gi.num_languages      = 4;
     gi.language_rom_label = "Stadium ROM";
     gi.translate          = &translate_launcher;
 

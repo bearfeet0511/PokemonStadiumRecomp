@@ -36,6 +36,40 @@
  * hand-written recomp wrappers below. recomp.h is C-compatible. */
 #include "recomp.h"
 
+#ifdef __ANDROID__
+/* Redirect display arguments only. Never replace the nickname in the
+ * Pokémon record (also used for registration, Transfer Pak and saving).
+ * 1CF30.c: draw and measure; 2E110.c: battle message substitution. */
+extern uint32_t stadium_display_name(const uint8_t*, uint32_t);
+extern void __real_func_8001F1E8(uint8_t*, recomp_context*);
+extern void __real_func_8001F5B0(uint8_t*, recomp_context*);
+extern void __real_func_8002D5D4(uint8_t*, recomp_context*);
+
+void __wrap_func_8001F1E8(uint8_t* rdram, recomp_context* ctx) {
+    /* The comparison screen (fragment41) passes the nickname after "/%s". */
+    uint32_t fmt = (uint32_t)ctx->r6;
+    if (fmt >= 0x80000000u && fmt <= 0x807ffffcu &&
+        MEM_BU(0, fmt) == '/' && MEM_BU(1, fmt) == '%' &&
+        MEM_BU(2, fmt) == 's' && MEM_BU(3, fmt) == 0) {
+        ctx->r7 = S32(stadium_display_name(rdram, (uint32_t)ctx->r7));
+    } else {
+        ctx->r6 = S32(stadium_display_name(rdram, fmt));
+    }
+    __real_func_8001F1E8(rdram, ctx);
+}
+
+void __wrap_func_8001F5B0(uint8_t* rdram, recomp_context* ctx) {
+    ctx->r6 = S32(stadium_display_name(rdram, (uint32_t)ctx->r6));
+    __real_func_8001F5B0(rdram, ctx);
+}
+
+void __wrap_func_8002D5D4(uint8_t* rdram, recomp_context* ctx) {
+    if ((uint32_t)ctx->r4 == 0x19)
+        ctx->r5 = S32(stadium_display_name(rdram, (uint32_t)ctx->r5));
+    __real_func_8002D5D4(rdram, ctx);
+}
+#endif
+
 /* librecomp overlay-table maintenance. Releases the recompiler's
  * section registration for a Stadium fragment id when the game clears
  * it (Memmap_ClearFragmentMemmap), resetting section_addresses[] to the
