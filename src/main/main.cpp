@@ -2298,7 +2298,7 @@ int main(int argc, char** argv) {
     game.on_init_callback = [](uint8_t* rdram, recomp_context* /*ctx*/) {
         // The ROM is in memory now (loaded at game start); swap in the other
         // language's text before the game reads it.
-        pkmnstadium::language::apply();
+        pkmnstadium::language::apply(rdram);
         // gExpansionRAMStart at kseg0 0x80068B90 -> physical 0x00068B90.
         // Write u32 = 1 with XOR-3 byte order to match recompiled MEM_W.
         constexpr uint32_t paddr = 0x00068B90u;

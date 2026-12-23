@@ -332,7 +332,7 @@ public class BattlePanel extends Presentation {
             if (active == null) {
                 text.setColor(Color.rgb(150, 160, 185));
                 text.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText(Lang.tr("Choosing...", "Eligiendo..."), (left + right) / 2, h / 2, text);
+                canvas.drawText(Lang.tr("Choosing...", "Eligiendo...", "Auswahl…"), (left + right) / 2, h / 2, text);
                 text.setTextAlign(Paint.Align.LEFT);
                 return;
             }
@@ -388,7 +388,7 @@ public class BattlePanel extends Presentation {
             final float width = right - inset - x;
 
             // Line 1: name, and level or status on the right.
-            String tag = m.fainted ? Lang.tr("FNT", "DEB") : m.status.isEmpty() ? Lang.tr("Lv ", "Nv ") + m.level : statusLabel(m.status);
+            String tag = m.fainted ? Lang.tr("FNT", "DEB", "K. o.") : m.status.isEmpty() ? Lang.tr("Lv ", "Nv ", "Lv. ") + m.level : statusLabel(m.status);
             float tagWidth = text.measureText(tag);
             text.setTextAlign(Paint.Align.RIGHT);
             text.setColor(m.fainted ? Color.rgb(230, 90, 90) : statusColor(m.status));
@@ -403,7 +403,7 @@ public class BattlePanel extends Presentation {
                 // Centred on the whole card so it reads in full.
                 text.setColor(Color.rgb(120, 220, 255));
                 text.setTextAlign(Paint.Align.CENTER);
-                c.drawText(ellipsize(Lang.tr("Tap again to switch", "Toca otra vez para cambiar"), right - left - inset * 2), (left + right) / 2, line2, text);
+                c.drawText(ellipsize(Lang.tr("Tap again to switch", "Toca otra vez para cambiar", "Zum Wechseln erneut tippen"), right - left - inset * 2), (left + right) / 2, line2, text);
                 text.setTextAlign(Paint.Align.LEFT);
                 return;
             }
@@ -459,7 +459,7 @@ public class BattlePanel extends Presentation {
             text.setColor(Color.WHITE);
             c.drawText(ellipsize(move, nameWidth), nameLeft, top + height * 0.44f, text);
             text.setColor("0".equals(pp) ? Color.rgb(230, 80, 70) : Color.rgb(170, 180, 205));
-            c.drawText("PP " + pp, nameLeft, top + height * 0.82f, text);
+            c.drawText(Lang.tr("PP ", "PP ", "AP ") + pp, nameLeft, top + height * 0.82f, text);
             return true;
         }
 
@@ -507,13 +507,13 @@ public class BattlePanel extends Presentation {
                 float left = pad + (slot % 3) * (tileW + pad);
                 float top = pad + (slot / 3) * (tileH + pad);
                 RectF tile = new RectF(left, top, left + tileW, top + tileH);
-                drawPickTile(c, tile, buttonLabel(PICK_BITS[slot]), p[1], Lang.tr("Lv ", "Nv ") + p[2], pickRects.size() == flashPick);
+                drawPickTile(c, tile, buttonLabel(PICK_BITS[slot]), p[1], Lang.tr("Lv ", "Nv ", "Lv. ") + p[2], pickRects.size() == flashPick);
                 pickRects.add(tile);
                 pickBits.add(PICK_BITS[slot]);
             }
             float top = h - pad - undoH;
             RectF undo = new RectF(pad, top, w - pad, top + undoH);
-            drawPickTile(c, undo, "L", Lang.tr("Undo last pick", "Deshacer última elección"), null, pickRects.size() == flashPick);
+            drawPickTile(c, undo, "L", Lang.tr("Undo last pick", "Deshacer última elección", "Auswahl zurücknehmen"), null, pickRects.size() == flashPick);
             pickRects.add(undo);
             pickBits.add(BUTTON_L);
         }
@@ -554,13 +554,13 @@ public class BattlePanel extends Presentation {
             text.setTextAlign(Paint.Align.LEFT);
         }
 
-        /** Status tags as the Spanish games abbreviate them (sleep, poison, burn, freeze, paralysis). */
+        /** Status tags in the selected language (sleep, poison, burn, freeze, paralysis). */
         private String statusLabel(String status) {
             switch (status) {
-                case "SLP": return Lang.tr(status, "DOR");
-                case "PSN": return Lang.tr(status, "ENV");
-                case "BRN": return Lang.tr(status, "QUE");
-                case "FRZ": return Lang.tr(status, "CON");
+                case "SLP": return Lang.tr(status, "DOR", "SLF");
+                case "PSN": return Lang.tr(status, "ENV", "GIF");
+                case "BRN": return Lang.tr(status, "QUE", "BRT");
+                case "FRZ": return Lang.tr(status, "CON", "GFR");
                 default: return status; // PAR is the same in both
             }
         }
