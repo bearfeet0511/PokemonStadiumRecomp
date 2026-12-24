@@ -1,0 +1,20 @@
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index fd89301..e3397cb 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -1068,6 +1068,15 @@ namespace RT64 {
+                     renderParams.flags = shaderDesc.flags;
+ 
+                     workload.drawData.rdpParams.emplace_back(gameCall.callDesc.rdpParams);
++                    // Copy-mode RGBA16 sprites use one-bit alpha. A zero blend threshold
++                    // inherited from battle lets transparent texels pass RasterPS's '<'
++                    // test. Adjust only this draw's upload, leaving the RDP state intact.
++                    if (callDesc.otherMode.cycleType() == G_CYC_COPY && callDesc.otherMode.alphaCompare() == G_AC_THRESHOLD) {
++                        auto &params = workload.drawData.rdpParams.back();
++                        if (params.blendColor.w == 0.0f) {
++                            params.blendColor.w = 1.0f / 255.0f;
++                        }
++                    }
+                     workload.drawData.renderParams.emplace_back(renderParams);
+                 }
+             }
