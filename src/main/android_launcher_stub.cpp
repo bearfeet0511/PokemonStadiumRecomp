@@ -71,6 +71,7 @@ PortAssignment port_assignment(int port) {
 bool startup_fullscreen() { return true; }
 std::string startup_graphics_api() { return "vulkan"; }
 int startup_ds_option() { return 1; }
+bool startup_hd_textures() { return cfg_value("hd_textures") == "on"; }
 int startup_msaa() { return 0; }
 // Off by default, as on PC: launcher.cfg aspect_ratio=widescreen turns it on.
 bool startup_widescreen() { return cfg_value("aspect_ratio") == "widescreen"; }
