@@ -219,3 +219,9 @@ Found by dumping RDRAM during a Free Battle with Game Pak Pokemon (`tools\rdram_
 ## Testing workflow
 - Claude builds and fixes on PC; the user installs APKs on the Thor and reports results/logs.
 - Back up every save before testing write-back.
+
+### Android HD textures
+
+In Settings, select **Import HD textures (.htc)** and choose a local pack. Import enables HD textures automatically. Turn the switch off to use the original textures on the next launch. Keep enough free space for the decompressed cache (about 375 MiB for the tested pack). Reimporting keeps the old cache until the new one is ready.
+
+Supported format: gzip-compressed legacy HTC with header 0x40020000, 29-byte records, 32-bit Rice keys and RGBA8 pixels. Other HTC variants and HTS files are unsupported. RT64 indexes the cache at startup and loads matching textures on demand. Check stderr.log for `[htc] indexed` and `[htc] upload`. Existing RT64 checkouts need patch 0011. No texture pack is bundled.

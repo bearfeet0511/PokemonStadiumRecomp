@@ -58,6 +58,8 @@ public class LauncherActivity extends Activity {
     private static final int PICK_SAVE = 20;   // + player index
     private static final int EXPORT_SAVE = 30; // + player index
     private static final int PICK_BACKUP_DIR = 40;
+    private static final int PICK_HTC = 51;
+    private Switch hdTextures;
     private static final int PICK_LANG_ROM = 50;
 
     // GitHub releases of this fork; Android builds are attached as
@@ -163,6 +165,13 @@ public class LauncherActivity extends Activity {
                 v -> pick(PICK_LANG_ROM)));
 
         column.addView(header(tr("Settings", "Ajustes")));
+        column.addView(button(tr("Import HD textures (.htc)", "Importar texturas HD (.htc)"),
+                v -> pick(PICK_HTC)));
+        hdTextures = toggle(tr("HD textures", "Texturas HD"),
+                tr("Use the imported texture pack", "Usar el paquete de texturas importado"),
+                new File(dir, HtcImport.FILE).isFile() && "on".equals(cfg.get("hd_textures")),
+                (b, on) -> cfg.put("hd_textures", on ? "on" : "off"));
+        column.addView(hdTextures);
         column.addView(toggle(tr("Widescreen battles (experimental)", "Combates en panorámico (experimental)"),
                 tr("Menus stay 4:3; a few battle effects may not fill the screen yet", "Los menús siguen en 4:3; algunos efectos aún no ocupan toda la pantalla"),
                 "widescreen".equals(cfg.get("aspect_ratio")),
@@ -346,6 +355,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void refresh() {
+        hdTextures.setEnabled(!busy && new File(dir, HtcImport.FILE).isFile());
         File rom = romFile();
         romStatus.setText(rom != null ? tr("ROM: ready", "ROM: lista") : tr("ROM: not chosen yet", "ROM: sin elegir"));
         for (int p = 0; p < 2; p++) {
@@ -484,6 +494,14 @@ public class LauncherActivity extends Activity {
         new Thread(() -> {
             try {
                 if (request == PICK_ROM) importRom(uri);
+                else if (request == PICK_HTC) {
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input == null) throw new IOException("HTC");
+                        int count = HtcImport.install(input, dir);
+                        ui.post(() -> hdTextures.setChecked(true));
+                        say(count + tr(" HD textures imported", " texturas HD importadas"));
+                    }
+                }
                 else if (request == PICK_LANG_ROM) importLangRom(uri);
                 else if (request >= PICK_SAVE) importSave(request - PICK_SAVE, uri);
                 else if (request >= PICK_CART) importCart(request - PICK_CART, uri);

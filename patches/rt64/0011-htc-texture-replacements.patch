@@ -1,0 +1,230 @@
+diff --git a/src/hle/rt64_rdp_tmem.cpp b/src/hle/rt64_rdp_tmem.cpp
+index 6051f4e..55809de 100644
+--- a/src/hle/rt64_rdp_tmem.cpp
++++ b/src/hle/rt64_rdp_tmem.cpp
+@@ -49,12 +49,51 @@ namespace RT64 {
+         return hash;
+     }
+ 
++    static uint32_t matchHtc(const State *state, const LoadTile &tile, const HtcPack &pack,
++                             unsigned width, unsigned height) {
++        if (pack.entries.empty() || tile.tmem >= RDP_TMEM_WORDS || tile.siz > 3) return 0;
++        const auto &op = state->rdp->rice.lastLoadOpByTMEM[tile.tmem];
++        const auto &src = op.texture;
++        const auto &load = op.tile;
++        if (src.siz > 3 || !src.width) return 0;
++        const unsigned stride = (unsigned(src.width) << src.siz) >> 1;
++        uint64_t start = src.address;
++        unsigned pitch;
++        if (op.type == LoadOperation::Type::Tile) {
++            start += (((load.uls >> 2) << src.siz) >> 1) + uint64_t(stride) * (load.ult >> 2);
++            pitch = stride;
++            if (load.lrs < load.uls || load.lrt < load.ult) return 0;
++            width = std::min<unsigned>(src.width, 1 + (load.lrs >> 2) - (load.uls >> 2));
++            if (load.siz > tile.siz && load.siz <= 3) width <<= load.siz - tile.siz;
++            height = 1 + (load.lrt >> 2) - (load.ult >> 2);
++        }
++        else if (op.type == LoadOperation::Type::Block) {
++            start += ((load.uls << src.siz) >> 1) + uint64_t(stride) * load.ult;
++            pitch = unsigned(tile.line) << (tile.siz == 3 ? 4 : 3);
++            if (tile.lrs >= tile.uls && tile.lrt >= tile.ult) {
++                width = 1 + (tile.lrs >> 2) - (tile.uls >> 2);
++                height = 1 + (tile.lrt >> 2) - (tile.ult >> 2);
++                if (tile.masks && tile.masks < 16)
++                    width = (tile.cms & G_TX_CLAMP) ? std::min(width, 1u << tile.masks) : (1u << tile.masks);
++                if (tile.maskt && tile.maskt < 16)
++                    height = (tile.cmt & G_TX_CLAMP) ? std::min(height, 1u << tile.maskt) : (1u << tile.maskt);
++            }
++        }
++        else return 0;
++        unsigned row = (width << tile.siz) >> 1;
++        if (row < 4 || !height || pitch < row || uint64_t(row)*height > RDP_TMEM_BYTES ||
++            start + uint64_t(pitch)*(height-1) + row > uint64_t(RDRAMSize)+1) return 0;
++        const uint32_t key = HtcPack::rice(state->RDRAM + start, row, height, pitch);
++        return pack.entries.count(key) ? key : 0;
++    }
++
+     uint64_t TextureManager::uploadTexture(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint32_t tlut) {
+         const uint8_t *TMEM = reinterpret_cast<const uint8_t *>(state->rdp->TMEM);
+         uint64_t hash = TMEMHasher::hash(TMEM, loadTile, width, height, tlut, TMEMHasher::CurrentHashVersion);
+         if (hashSet.find(hash) == hashSet.end()) {
+             hashSet.insert(hash);
+-            textureCache->queueGPUUploadTMEM(hash, creationFrame, TMEM, RDP_TMEM_BYTES, width, height, tlut, loadTile, true);
++            textureCache->queueGPUUploadTMEM(hash, creationFrame, TMEM, RDP_TMEM_BYTES, width, height, tlut, loadTile, true,
++                matchHtc(state, loadTile, textureCache->htc, width, height));
+         }
+ 
+         // Dump memory contents into a file if the process is active.
+diff --git a/src/render/rt64_texture.h b/src/render/rt64_texture.h
+index 111998b..f524897 100644
+--- a/src/render/rt64_texture.h
++++ b/src/render/rt64_texture.h
+@@ -9,6 +9,7 @@
+ 
+ namespace RT64 {
+     struct Texture {
++        std::unique_ptr<Texture> htcReplacement;
+         uint64_t creationFrame = 0;
+         std::unique_ptr<RenderTexture> texture;
+         std::unique_ptr<RenderTexture> tmem;
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+index d6f110a..3cba3d7 100644
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -1114,6 +1114,20 @@ namespace RT64 {
+                 }
+ 
+                 replacementMapAdditions.clear();
++                // The original owns its HD image, so both retire together on eviction.
++                for (size_t i = 0; i < queueSize; ++i) {
++                    const TextureUpload &upload = queueCopy[i];
++                    HtcPack::Entry entry;
++                    if (!upload.riceKey || !htc.read(upload.riceKey, entry, replacementBytes)) continue;
++                    auto &hd = textureMapAdditions[i].texture->htcReplacement;
++                    hd = std::make_unique<Texture>();
++                    replacementUploadResources.emplace_back();
++                    setRGBA32(hd.get(), copyWorker->device, copyWorker->commandList.get(),
++                        replacementBytes.data(), replacementBytes.size(), entry.width, entry.height,
++                        entry.width * 4, replacementUploadResources.back());
++                    afterDecodeBarriers.emplace_back(hd->texture.get(), RenderTextureLayout::SHADER_READ);
++                    replacementMapAdditions.emplace_back(ReplacementMapAddition{upload.hash, hd.get(), ReplacementShift::None, false});
++                }
+                 for (const ReplacementResolvedPath &resolvedPath : resolvedPathQueueCopy) {
+                     Texture *replacementTexture = textureMap.replacementMap.getFromRelativePath(resolvedPath.fileSystemIndex, resolvedPath.relativePath);
+                     Texture *lowMipCacheTexture = nullptr;
+@@ -1261,11 +1275,12 @@ namespace RT64 {
+         }
+     }
+ 
+-    void TextureCache::queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM) {
++    void TextureCache::queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM, uint32_t riceKey) {
+         assert(!decodeTMEM || ((width > 0) && (height > 0)));
+ 
+         TextureUpload newUpload;
+         newUpload.hash = hash;
++        newUpload.riceKey = riceKey;
+         newUpload.creationFrame = creationFrame;
+         newUpload.width = width;
+         newUpload.height = height;
+diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+index 9131697..b7c0182 100644
+--- a/src/render/rt64_texture_cache.h
++++ b/src/render/rt64_texture_cache.h
+@@ -21,6 +21,7 @@
+ #include "rt64_render_worker.h"
+ #include "rt64_shader_library.h"
+ #include "rt64_texture.h"
++#include "rt64_htc.h"
+ 
+ namespace interop {
+     struct alignas(16) TextureDecodeCB {
+@@ -36,6 +37,7 @@ namespace interop {
+ 
+ namespace RT64 {
+     struct TextureUpload {
++        uint32_t riceKey = 0;
+         uint64_t hash;
+         uint64_t creationFrame;
+         uint32_t width;
+@@ -152,6 +154,7 @@ namespace RT64 {
+     };
+ 
+     struct TextureCache {
++        HtcPack htc;
+         struct StreamDescription {
+             uint32_t fileSystemIndex = 0;
+             std::string relativePath;
+@@ -233,7 +236,7 @@ namespace RT64 {
+         TextureCache(RenderWorker *directWorker, RenderWorker *copyWorker, uint32_t threadCount, const ShaderLibrary *shaderLibrary);
+         ~TextureCache();
+         void uploadThreadLoop();
+-        void queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM);
++        void queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM, uint32_t riceKey = 0);
+         void waitForGPUUploads();
+         void addResolvedPaths(uint64_t hash, uint32_t width, uint32_t height, uint32_t tlut, const LoadTile &loadTile, const std::vector<uint8_t> &bytesTMEM, bool decodeTMEM, std::vector<ReplacementResolvedPath> &resolvedPaths, uint64_t exclusiveDbHash = 0);
+         bool useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf);
+diff --git a/src/render/rt64_htc.h b/src/render/rt64_htc.h
+new file mode 100644
+index 0000000..c1614e5
+--- /dev/null
++++ b/src/render/rt64_htc.h
+@@ -0,0 +1,79 @@
++#pragma once
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <unordered_map>
++#include <vector>
++
++namespace RT64 {
++    // Index the launcher's decompressed legacy RGBA8 cache once. Only the
++    // texture upload worker reads pixels; the display list thread checks keys.
++    struct HtcPack {
++        struct Entry { uint32_t offset, width, height; };
++        std::unordered_map<uint32_t, Entry> entries;
++        std::ifstream file;
++        unsigned loaded = 0;
++
++        static uint32_t word(const uint8_t *p) {
++            uint32_t v;
++            std::memcpy(&v, p, sizeof(v));
++            return v; // little-endian Android
++        }
++
++        bool open(const std::filesystem::path &path) {
++            std::ifstream input(path, std::ios::binary | std::ios::ate);
++            const auto length = input.tellg();
++            if (length < 33 || length > 1073741824) return false;
++            input.seekg(0);
++            uint8_t b[29];
++            if (!input.read(reinterpret_cast<char *>(b), 4) || word(b) != 0x40020000) return false;
++            decltype(entries) index;
++            uint32_t pos = 4;
++            while (pos < length) {
++                if (!input.read(reinterpret_cast<char *>(b), 29)) return false;
++                pos += 29;
++                uint32_t w = word(b + 8), h = word(b + 12), size = word(b + 25);
++                if (!w || !h || w > 4096 || h > 4096 || size != w*h*4 || size > 16777216 ||
++                    pos + size > length || word(b+4) || word(b+16) != 0x8058 ||
++                    word(b+20) != 0x14011908 || b[24] != 1 || index.size() >= 65536) return false;
++                index.emplace(word(b), Entry{pos, w, h});
++                pos += size;
++                input.seekg(pos);
++            }
++            entries.swap(index);
++            file = std::move(input);
++            std::fprintf(stderr, "[htc] indexed %zu textures\n", entries.size());
++            return true;
++        }
++
++        // Rice checksum on word-swapped RDRAM, as in RT64's texture_hasher.
++        static uint32_t rice(const uint8_t *src, unsigned rowBytes, unsigned rows, unsigned pitch) {
++            uint32_t sum = 0;
++            while (rows) {
++                uint32_t last = 0;
++                for (int x = int(rowBytes) - 4; x >= 0; x -= 4) {
++                    last = word(src + x) ^ uint32_t(x);
++                    sum = ((sum << 4) | (sum >> 28)) + last;
++                }
++                sum += last ^ --rows;
++                if (rows) src += pitch;
++            }
++            return sum;
++        }
++
++        bool read(uint32_t key, Entry &entry, std::vector<uint8_t> &pixels) {
++            const auto it = entries.find(key);
++            if (it == entries.end()) return false;
++            entry = it->second;
++            pixels.resize(entry.width * entry.height * 4);
++            file.clear();
++            file.seekg(entry.offset);
++            if (!file.read(reinterpret_cast<char *>(pixels.data()), pixels.size())) return false;
++            if (++loaded <= 5 || loaded % 100 == 0)
++                std::fprintf(stderr, "[htc] upload %u: %08x -> %ux%u\n", loaded, key, entry.width, entry.height);
++            return true;
++        }
++    };
++}

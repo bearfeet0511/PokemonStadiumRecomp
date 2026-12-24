@@ -37,6 +37,8 @@
 #define HLSL_CPU
 #if defined(__ANDROID__)
 #include <SDL.h>
+#include "app_paths.h"
+#include "render/rt64_texture_cache.h"
 #include <SDL_syswm.h>
 #endif
 
@@ -401,6 +403,12 @@ pokestadium::renderer::RT64Context::RT64Context(uint8_t* rdram,
         return;
     }
 
+#ifdef __ANDROID__
+    if (pkmnstadium::recompui::startup_hd_textures() &&
+        !app->textureCache->htc.open(pkmnstadium::exe_dir() / "stadium.htc.raw")) {
+        std::fprintf(stderr, "[htc] invalid or missing cache, using original textures\n");
+    }
+#endif
     app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
 
     if (app->device->getCapabilities().sampleLocations) {
