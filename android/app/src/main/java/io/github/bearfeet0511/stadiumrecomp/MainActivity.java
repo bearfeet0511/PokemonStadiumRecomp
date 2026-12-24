@@ -6,6 +6,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 
 import org.libsdl.app.SDLActivity;
 
@@ -16,6 +18,22 @@ import org.libsdl.app.SDLActivity;
  */
 public class MainActivity extends SDLActivity {
     private static final String TAG = "StadiumRecomp";
+    // SDL replaces its native window after sleep. Only publish the top
+    // display here; Vulkan work belongs to RT64's presentation thread.
+    private static native void nativeGameSurface(Surface surface);
+    private boolean resumed;
+    private final SurfaceHolder.Callback gameSurface = new SurfaceHolder.Callback() {
+        @Override public void surfaceCreated(SurfaceHolder holder) {
+            // Wait for surfaceChanged so the buffer has its final size.
+        }
+        @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+            if (resumed && w > 0 && h > 0) nativeGameSurface(holder.getSurface());
+        }
+        @Override public void surfaceDestroyed(SurfaceHolder holder) {
+            nativeGameSurface(null);
+        }
+    };
+
     private BattlePanel battlePanel;
     private DisplayManager displayManager;
 
@@ -46,6 +64,7 @@ public class MainActivity extends SDLActivity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (mSurface != null) mSurface.getHolder().addCallback(gameSurface);
         java.io.File dir = getExternalFilesDir(null);
         if (dir != null) Lang.load(dir);
         if (dir != null) saveSync = new SaveSync.Watcher(this, dir, readConfig(dir));
@@ -63,6 +82,7 @@ public class MainActivity extends SDLActivity {
             saveSync.stop();
             saveSync = null;
         }
+        if (mSurface != null) mSurface.getHolder().removeCallback(gameSurface);
         super.onDestroy();
     }
 
@@ -82,6 +102,11 @@ public class MainActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (mSurface != null) {
+            Surface surface = mSurface.getHolder().getSurface();
+            if (surface.isValid()) nativeGameSurface(surface);
+        }
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         displayManager.registerDisplayListener(displayListener, new Handler(Looper.getMainLooper()));
         updateBattlePanel();
@@ -89,6 +114,8 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        if (mSurface != null) nativeGameSurface(null);
         if (displayManager != null) {
             displayManager.unregisterDisplayListener(displayListener);
         }

@@ -1,0 +1,234 @@
+diff --git a/src/vulkan/rt64_vulkan.cpp b/src/vulkan/rt64_vulkan.cpp
+--- a/src/vulkan/rt64_vulkan.cpp
++++ b/src/vulkan/rt64_vulkan.cpp
+@@ -11,6 +11,31 @@
+ #include <cmath>
+ #include <climits>
+ #include <unordered_map>
++
++#ifdef __ANDROID__
++#include <android/native_window_jni.h>
++#include <atomic>
++#include <mutex>
++
++// One SDL game surface. The secondary display is a separate Java Presentation.
++// Keep our own reference across SDL's surfaceDestroyed / surfaceCreated pair.
++namespace {
++    std::mutex windowMutex;
++    ANativeWindow *publishedWindow = nullptr;
++    std::atomic<bool> windowChanged{false};
++}
++
++extern "C" JNIEXPORT void JNICALL
++Java_io_github_bearfeet0511_stadiumrecomp_MainActivity_nativeGameSurface(
++        JNIEnv *env, jclass, jobject surface) {
++    ANativeWindow *next = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
++    std::lock_guard<std::mutex> lock(windowMutex);
++    if (publishedWindow) ANativeWindow_release(publishedWindow);
++    publishedWindow = next;
++    // Even the same pointer and dimensions may represent a new buffer queue.
++    windowChanged.store(true);
++}
++#endif
+
+ #if DLSS_ENABLED
+ #   include "render/rt64_dlss.h"
+@@ -1952,6 +1977,7 @@
+         }
+ #   elif defined(__ANDROID__)
+         assert(renderWindow != nullptr);
++        ANativeWindow_acquire(renderWindow);
+         VkAndroidSurfaceCreateInfoKHR surfaceCreateInfo = {};
+         surfaceCreateInfo.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
+         surfaceCreateInfo.window = renderWindow;
+@@ -2093,6 +2119,9 @@
+             vkDestroySurfaceKHR(renderInterface->instance, surface, nullptr);
+         }
+
++#ifdef __ANDROID__
++        if (renderWindow) ANativeWindow_release(renderWindow);
++#endif
+         // Remove tracking from the parent command queue.
+         commandQueue->swapChains.erase(this);
+     }
+@@ -2137,6 +2166,9 @@
+ #else
+         if ((res != VK_SUCCESS) && (res != VK_SUBOPTIMAL_KHR)) {
+ #endif
++#ifdef __ANDROID__
++            if (res == VK_ERROR_SURFACE_LOST_KHR) windowChanged.store(true);
++#endif
+             return false;
+         }
+
+@@ -2152,6 +2184,41 @@
+     }
+
+     bool VulkanSwapChain::resize() {
++#ifdef __ANDROID__
++        if (windowChanged.load() || !surface) {
++            ANativeWindow *next;
++            {
++                std::lock_guard<std::mutex> lock(windowMutex);
++                next = publishedWindow;
++                if (next) ANativeWindow_acquire(next);
++                windowChanged.store(false);
++            }
++            // The present worker has drained outstanding submissions and
++            // released framebuffers. Never reuse a swapchain across surfaces.
++            releaseImageViews();
++            releaseSwapChain();
++            const auto instance = commandQueue->device->renderInterface->instance;
++            if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
++            surface = VK_NULL_HANDLE;
++            if (renderWindow) ANativeWindow_release(renderWindow);
++            renderWindow = next;
++            currentPresentId = 0;
++            if (!next) {
++                fprintf(stderr, "[surface] Android game display suspended\n");
++                return true; // Empty until the next holder callback.
++            }
++            VkAndroidSurfaceCreateInfoKHR info = {};
++            info.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
++            info.window = next;
++            VkSurfaceKHR replacement = VK_NULL_HANDLE;
++            VkResult result = vkCreateAndroidSurfaceKHR(instance, &info, nullptr, &replacement);
++            if (result != VK_SUCCESS) {
++                fprintf(stderr, "[surface] Android surface creation failed: %d\n", result);
++                return false;
++            }
++            surface = replacement;
++        }
++#endif
+         getWindowSize(width, height);
+
+         // Don't recreate the swap chain at all if the window doesn't have a valid size.
+@@ -2164,7 +2231,13 @@
+
+         // We don't actually need to query the surface capabilities but the validation layer seems to cache the valid extents from this call.
+         VkSurfaceCapabilitiesKHR surfaceCapabilities = {};
+-        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(commandQueue->device->physicalDevice, surface, &surfaceCapabilities);
++        const VkResult caps = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(commandQueue->device->physicalDevice, surface, &surfaceCapabilities);
++        if (caps != VK_SUCCESS) {
++#ifdef __ANDROID__
++            if (caps == VK_ERROR_SURFACE_LOST_KHR) windowChanged.store(true);
++#endif
++            return false;
++        }
+
+         createInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+         createInfo.surface = surface;
+@@ -2182,12 +2255,18 @@
+         createInfo.clipped = VK_TRUE;
+         createInfo.oldSwapchain = vk;
+
+-        VkResult res = vkCreateSwapchainKHR(commandQueue->device->vk, &createInfo, nullptr, &vk);
++        VkSwapchainKHR nextSwapchain = VK_NULL_HANDLE;
++        VkResult res = vkCreateSwapchainKHR(commandQueue->device->vk, &createInfo, nullptr, &nextSwapchain);
+         if (res != VK_SUCCESS) {
++            releaseSwapChain();
++#ifdef __ANDROID__
++            if (res == VK_ERROR_SURFACE_LOST_KHR) windowChanged.store(true);
++#endif
+             fprintf(stderr, "vkCreateSwapchainKHR failed with error code 0x%X.\n", res);
+             return false;
+         }
+
++        vk = nextSwapchain;
+         // Store the chosen present mode to identify later whether the swapchain needs to be recreated.
+         createdPresentMode = requiredPresentMode;
+
+@@ -2232,10 +2311,17 @@
+             textures[i].createImageView(pickedSurfaceFormat.format);
+         }
+
++#ifdef __ANDROID__
++        fprintf(stderr, "[surface] Android swapchain ready %ux%u\n", width, height);
++#endif
+         return true;
+     }
+
+     bool VulkanSwapChain::needsResize() const {
++#ifdef __ANDROID__
++        if (windowChanged.load()) return true;
++        if (!renderWindow) return false;
++#endif
+         uint32_t windowWidth, windowHeight;
+         getWindowSize(windowWidth, windowHeight);
+         return (vk == VK_NULL_HANDLE) || (windowWidth != width) || (windowHeight != height) || (requiredPresentMode != createdPresentMode);
+@@ -2297,8 +2383,8 @@
+ #   elif defined(RT64_SDL_WINDOW_VULKAN)
+         SDL_GetWindowSize(renderWindow, (int *)(&dstWidth), (int *)(&dstHeight));
+ #   elif defined(__ANDROID__)
+-        dstWidth = ANativeWindow_getWidth(renderWindow);
+-        dstHeight = ANativeWindow_getHeight(renderWindow);
++        dstWidth = std::max(0, ANativeWindow_getWidth(renderWindow));
++        dstHeight = std::max(0, ANativeWindow_getHeight(renderWindow));
+ #   elif defined(__linux__)
+         XWindowAttributes attributes;
+         XGetWindowAttributes(renderWindow.display, renderWindow.window, &attributes);
+@@ -2317,8 +2403,17 @@
+         assert(signalSemaphore != nullptr);
+
+         VulkanCommandSemaphore *interfaceSemaphore = static_cast<VulkanCommandSemaphore *>(signalSemaphore);
+-        VkResult res = vkAcquireNextImageKHR(commandQueue->device->vk, vk, UINT64_MAX, interfaceSemaphore->vk, VK_NULL_HANDLE, textureIndex);
++#ifdef __ANDROID__
++        // A sleeping display may never return another buffer.
++        constexpr uint64_t acquireTimeout = 250000000ULL;
++#else
++        constexpr uint64_t acquireTimeout = UINT64_MAX;
++#endif
++        VkResult res = vkAcquireNextImageKHR(commandQueue->device->vk, vk, acquireTimeout, interfaceSemaphore->vk, VK_NULL_HANDLE, textureIndex);
+         if ((res != VK_SUCCESS) && (res != VK_SUBOPTIMAL_KHR)) {
++#ifdef __ANDROID__
++            if (res == VK_ERROR_SURFACE_LOST_KHR) windowChanged.store(true);
++#endif
+             return false;
+         }
+
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -524,11 +524,18 @@
+                     ext.presentGraphicsWorker->commandList->end();
+                     ext.presentGraphicsWorker->execute();
+                     ext.presentGraphicsWorker->wait();
++                    swapChainFramebuffers.clear();
+                     swapChainValid = ext.swapChain->resize();
+-                    swapChainFramebuffers.clear();
++#ifdef __ANDROID__
++                    // A failed present may not have consumed its binary semaphore.
++                    if (swapChainValid && !ext.swapChain->isEmpty()) {
++                        acquiredSemaphore = ext.device->createCommandSemaphore();
++                        drawSemaphore = ext.device->createCommandSemaphore();
++                    }
++#endif
+                     presentWaitEnabled = detectPresentWait();
+
+-                    if (swapChainValid) {
++                    if (swapChainValid && !ext.swapChain->isEmpty()) {
+                         ext.sharedResources->setSwapChainSize(ext.swapChain->getWidth(), ext.swapChain->getHeight());
+                     }
+                 }
+@@ -538,7 +545,7 @@
+                     ext.sharedResources->setSwapChainRate(std::min(ext.appWindow->getRefreshRate(), displayTimingRate));
+                 }
+
+-                if (displayTiming) {
++                if (displayTiming && swapChainValid && !ext.swapChain->isEmpty()) {
+                     uint32_t newDisplayTimingRate = ext.swapChain->getRefreshRate();
+                     if (newDisplayTimingRate == 0) {
+                         newDisplayTimingRate = UINT32_MAX;
+@@ -550,10 +557,8 @@
+                     }
+                 }
+
+-                // When the swap chain is invalid (e.g. Android surface lost on background, where
+-                // vkCreateSwapchainKHR returns VK_ERROR_SURFACE_LOST_KHR but leaves a stale non-null
+-                // handle so isEmpty() reads false), skipping present avoids threadPresent recreating
+-                // framebuffers from already-released image views -> vkCreateFramebuffer SIGSEGV.
++                // Keep workload notifications moving even while Android has
++                // no game surface or swapchain creation is being retried.
+                 skipPresent = skipPresent || ext.swapChain->isEmpty() || !swapChainValid;
+
+                 Present &present = presents[processCursor];
