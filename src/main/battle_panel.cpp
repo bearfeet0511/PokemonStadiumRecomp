@@ -414,7 +414,7 @@ std::string snapshot() {
     }
     const auto& names = move_names();
 
-    // The active Pokemon's battle copy has live HP/PP; find which record it is.
+    // Find the active Pokemon's battle copy for live PP.
     const uint32_t active = read32(rdram, kActivePtr);
     const bool have_active = in_rdram(active, 0x40);
 
@@ -435,7 +435,10 @@ std::string snapshot() {
             is_active = read8(rdram, active + 0x1F + m) == moves[m];
         }
 
-        const uint16_t hp = is_active ? read16(rdram, active + 0x0C) : read16(rdram, rec + 1);
+        // The battle copy already contains the result before the move plays.
+        // func_8431FCCC animates the team record's unk_02 (rec starts at +1),
+        // which is also the number drawn by the main HUD via func_84310B9C.
+        const uint16_t hp = read16(rdram, rec + 1);
         out += "mon\t" + record_name(rdram, rec) + "\t" + std::to_string(level) + "\t" + std::to_string(hp) + "\t" +
                std::to_string(read16(rdram, rec + 0x25)) + "\t" + status_text(read8(rdram, rec + 4)) + "\t" +
                (is_active ? "1" : "0") + "\t" + (read8(rdram, rec + 0x24) != 0 || hp == 0 ? "1" : "0");
