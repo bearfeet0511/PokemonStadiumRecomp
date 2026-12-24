@@ -1,9 +1,6 @@
 // android_launcher_stub.cpp — Android stand-in for recompui_launcher.cpp.
 //
-// The recomp-ui launcher is a desktop SDL/OpenGL window, so Android boots straight
-// into the game for now: Player 1 on the first connected gamepad, settings fixed
-// to what suits a phone GPU. A touch-friendly launcher replaces this later.
-// Settings that already have a launcher.cfg key (aspect_ratio) are read from it.
+// The Android activity writes launcher.cfg before starting the game.
 
 #include "recompui_launcher.h"
 
@@ -70,8 +67,14 @@ PortAssignment port_assignment(int port) {
 
 bool startup_fullscreen() { return true; }
 std::string startup_graphics_api() { return "vulkan"; }
+
+static bool enhanced_graphics() {
+    return cfg_value("graphics_profile") == "enhanced";
+}
+
+int startup_resolution_multiplier() { return enhanced_graphics() ? 4 : 3; }
 int startup_ds_option() { return 1; }
-int startup_msaa() { return 0; }
+int startup_msaa() { return enhanced_graphics() ? 2 : 0; }
 // Off by default, as on PC: launcher.cfg aspect_ratio=widescreen turns it on.
 bool startup_widescreen() { return cfg_value("aspect_ratio") == "widescreen"; }
 // Experimental, off by default: launcher.cfg framerate=60 adds in-between frames.

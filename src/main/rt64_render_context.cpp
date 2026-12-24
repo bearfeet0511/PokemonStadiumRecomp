@@ -38,6 +38,7 @@
 #if defined(__ANDROID__)
 #include <SDL.h>
 #include <SDL_syswm.h>
+#include "recompui_launcher.h"
 #endif
 
 #include "hle/rt64_application.h"
@@ -117,6 +118,12 @@ static RT64::UserConfiguration::InternalColorFormat to_rt64(ultramodern::rendere
 
 static void set_application_user_config(RT64::Application* application,
                                         const ultramodern::renderer::GraphicsConfig& config) {
+    application->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
+#ifdef __ANDROID__
+    // Android profiles specify the internal scale independently of downsampling.
+    application->userConfig.resolutionMultiplier = pkmnstadium::recompui::startup_resolution_multiplier();
+    application->userConfig.downsampleMultiplier = config.ds_option;
+#else
     // SUPERSAMPLING — Manual mode, driven by the launcher's menu-safe preset
     // (Settings > Supersampling: off|2x|4x, default 2x). The N64 models look
     // awful without SSAA (rainbow speckle on sub-pixel-thin geometry), so we do
@@ -125,7 +132,6 @@ static void set_application_user_config(RT64::Application* application,
     // ratio the #12 uniform framebuffer-scale fix keeps the 2D menus correct
     // under — and only varies the supersampling depth. Default 2x == render
     // 1920x1440, box-filter down by 2 to 720p (the historical hardcoded value).
-    application->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
     {
         // ds_option carries the launcher's supersampling preset (1/2/4). Render
         // at 3*ds the N64 base and box-filter down by ds, so the PRESENTED image
@@ -136,6 +142,7 @@ static void set_application_user_config(RT64::Application* application,
         application->userConfig.resolutionMultiplier = 3.0 * static_cast<double>(ds);
         application->userConfig.downsampleMultiplier = ds;
     }
+#endif
 
     switch (config.hr_option) {
         default:
