@@ -163,6 +163,11 @@ public class LauncherActivity extends Activity {
                 v -> pick(PICK_LANG_ROM)));
 
         column.addView(header(tr("Settings", "Ajustes")));
+        column.addView(toggle(tr("Enhanced graphics", "Gráficos mejorados"),
+                tr("4× resolution and 2× MSAA. Off by default (3× without MSAA).",
+                        "Resolución 4× y MSAA 2×. Desactivado por defecto (3× sin MSAA)."),
+                "enhanced".equals(cfg.get("graphics_profile")),
+                (b, on) -> cfg.put("graphics_profile", on ? "enhanced" : "original")));
         column.addView(toggle(tr("Widescreen battles (experimental)", "Combates en panorámico (experimental)"),
                 tr("Menus stay 4:3; a few battle effects may not fill the screen yet", "Los menús siguen en 4:3; algunos efectos aún no ocupan toda la pantalla"),
                 "widescreen".equals(cfg.get("aspect_ratio")),

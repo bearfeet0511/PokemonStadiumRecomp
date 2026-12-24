@@ -39,6 +39,9 @@ PortAssignment port_assignment(int port);
 // mirroring the old ui_seam getters. Safe to call after run().
 bool        startup_fullscreen();     // window_mode / PSR_WINDOW_MODE / PSR_FULLSCREEN
 std::string startup_graphics_api();   // "auto" | "vulkan" | "d3d12"
+#ifdef __ANDROID__
+int         startup_resolution_multiplier();
+#endif
 int         startup_ds_option();      // supersampling depth: 1 | 2 | 4
 int         startup_msaa();           // MSAA sample count: 0 | 2 | 4 | 8
 bool        startup_widescreen();     // aspect_ratio=widescreen (default 4:3)
